@@ -1,0 +1,416 @@
+import React, { useState, useEffect } from 'react';
+import { Search, User, Upload, FileText, ChevronLeft, Calendar, LogOut, Settings, Info, GraduationCap, ShieldCheck } from 'lucide-react';
+
+// --- HÀM HỖ TRỢ ---
+
+// Hàm bỏ dấu tiếng Việt
+function removeVietnameseTones(str) {
+  if (!str) return "";
+  str = str.replace(/à|á|ạ|ả|ã|â|ầ|ấ|ậ|ẩ|ẫ|ă|ằ|ắ|ặ|ẳ|ẵ/g, "a");
+  str = str.replace(/è|é|ẹ|ẻ|ẽ|ê|ề|ế|ệ|ể|ễ/g, "e");
+  str = str.replace(/ì|í|ị|ỉ|ĩ/g, "i");
+  str = str.replace(/ò|ó|ọ|ỏ|õ|ô|ồ|ố|ộ|ổ|ỗ|ơ|ờ|ớ|ợ|ở|ỡ/g, "o");
+  str = str.replace(/ù|ú|ụ|ủ|ũ|ư|ừ|ứ|ự|ử|ữ/g, "u");
+  str = str.replace(/ỳ|ý|ỵ|ỷ|ỹ/g, "y");
+  str = str.replace(/đ/g, "d");
+  str = str.replace(/À|Á|Ạ|Ả|Ã|Â|Ầ|Ấ|Ậ|Ẩ|Ẫ|Ă|Ằ|Ắ|Ặ|Ẳ|Ẵ/g, "A");
+  str = str.replace(/È|É|Ẹ|Ẻ|Ẽ|Ê|Ề|Ế|Ệ|Ể|Ễ/g, "E");
+  str = str.replace(/Ì|Í|Ị|Ỉ|Ĩ/g, "I");
+  str = str.replace(/Ò|Ó|Ọ|Ỏ|Õ|Ô|Ồ|Ố|Ộ|Ổ|Ỗ|Ơ|Ờ|Ớ|Ợ|Ở|Ỡ/g, "O");
+  str = str.replace(/Ù|Ú|Ụ|Ủ|Ũ|Ư|Ừ|Ứ|Ự|Ử|Ữ/g, "U");
+  str = str.replace(/Ỳ|Ý|Ỵ|Ỷ|Ỹ/g, "Y");
+  str = str.replace(/Đ/g, "D");
+  str = str.replace(/\u0300|\u0301|\u0303|\u0309|\u0323/g, ""); 
+  str = str.replace(/\u02C6|\u0306|\u031B/g, ""); 
+  str = str.replace(/ + /g, " ");
+  return str.trim().toLowerCase();
+}
+
+// Hàm làm sạch tên: Tự động bỏ qua nội dung trong ngoặc đơn (Mã, ghi chú...)
+function cleanNameForSearch(str) {
+  if (!str) return "";
+  let cleaned = removeVietnameseTones(str);
+  cleaned = cleaned.replace(/\([^)]*\)/g, ''); // Xóa nội dung trong ngoặc
+  cleaned = cleaned.replace(/\s+/g, ' ').trim(); // Xóa khoảng trắng thừa
+  return cleaned;
+}
+
+// Hàm format tiền tệ
+function formatCurrency(val) {
+  if (!val || val === "0") return '0 đ';
+  const cleanStr = val.toString().replace(/[^\d.-]/g, '');
+  const num = parseFloat(cleanStr);
+  if (isNaN(num)) return val;
+  
+  if (num < 10000 && num > 0) {
+    return (num * 1000).toLocaleString('vi-VN') + ' đ';
+  }
+  return num.toLocaleString('vi-VN') + ' đ';
+}
+
+// Hàm phân tích file CSV
+function parseCSV(text) {
+  const lines = text.trim().split('\n');
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+  const data = [];
+  
+  for (let i = 1; i < lines.length; i++) {
+    const rowString = lines[i].trim();
+    if (!rowString) continue;
+    let row = [];
+    let inQuotes = false;
+    let currentValue = '';
+    
+    for (let char of rowString) {
+      if (char === '"') {
+         inQuotes = !inQuotes;
+      } else if (char === ',' && !inQuotes) {
+         row.push(currentValue.trim());
+         currentValue = '';
+      } else {
+         currentValue += char;
+      }
+    }
+    row.push(currentValue.trim());
+
+    let obj = {};
+    headers.forEach((h, index) => {
+      obj[h] = row[index] ? row[index].replace(/^"|"$/g, '') : '';
+    });
+    data.push(obj);
+  }
+  return data;
+}
+
+// --- DỮ LIỆU MẶC ĐỊNH LỚP 5 (24 HỌC SINH) ---
+const defaultCSVData = `STT,Tên Học Sinh,Số buổi T5,Học phí T5 (VNĐ),Số buổi T6,Học phí T6 (VNĐ),Tổng số buổi,Tổng học phí (VNĐ)
+1,HỒ TRỊNH MINH CHÂU,4,160.000,3,120.000,7,280.000
+2,HOÀNG( VẠN HÒA),7,280.000,3,120.000,10,400.000
+3,HUY HOÀNG,5,200.000,3,120.000,8,320.000
+4,Mai Linh( vh),7,280.000,3,120.000,10,400.000
+5,MAI THẾ TÙNG,1,40.000,2,80.000,3,120.000
+6,NGUYỄN THANH TÙNG,6,240.000,3,120.000,9,360.000
+7,NGUYỄN TIẾN ĐẠT ( MẸ THƠM),5,200.000,3,120.000,8,320.000
+8,NGUYỄN TRÀ MY,6,240.000,3,120.000,9,360.000
+9,NGUYỄN VĂN TUẤN ANH,6,240.000,3,120.000,9,360.000
+10,NHẬT NAM( vh),7,280.000,3,120.000,10,400.000
+11,NHƯ QUỲNH (Mã: ...775805),6,240.000,3,120.000,9,360.000
+12,NHƯ QUỲNH (Mã: ...775806),6,240.000,2,80.000,8,320.000
+13,QUỲNH NHƯ,4,160.000,2,80.000,6,240.000
+14,Thanh Nhàn ( vh) (Mã: ...991959),7,280.000,3,120.000,10,400.000
+15,Thanh Nhàn ( vh) (Mã: ...991960),7,280.000,3,120.000,10,400.000
+16,THANH NGỌC,7,280.000,2,80.000,9,360.000
+17,Thanh Phương(vh),7,280.000,3,120.000,10,400.000
+18,TIẾN ĐẠT(MẸ NGUYỆT),6,240.000,2,80.000,8,320.000
+19,TRẦN BẢO AN,6,240.000,2,80.000,8,320.000
+20,TRỊNH NGỌC AN NHIÊN,5,200.000,2,80.000,7,280.000
+21,TRỊNH PHONG,6,240.000,2,80.000,8,320.000
+22,TRỌNG HÒA,5,200.000,2,80.000,7,280.000
+23,VIỆT PHƯƠNG,6,240.000,3,120.000,9,360.000
+24,XUÂN ANH,4,160.000,2,80.000,6,240.000`;
+
+// --- COMPONENT CHÍNH ---
+export default function App() {
+  const [data, setData] = useState([]);
+  const [view, setView] = useState('parent'); // 'parent' | 'admin'
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const [hasSearched, setHasSearched] = useState(false);
+
+  // Load dữ liệu
+  useEffect(() => {
+    const savedData = localStorage.getItem('class5TuitionData_v3');
+    if (savedData) {
+      try {
+        setData(JSON.parse(savedData));
+      } catch (e) {
+        setData(parseCSV(defaultCSVData));
+      }
+    } else {
+      setData(parseCSV(defaultCSVData));
+    }
+  }, []);
+
+  // Xử lý tìm kiếm học sinh (Bỏ qua phần trong ngoặc, tìm đúng Tên/Họ Tên)
+  const handleSearch = (e) => {
+    e.preventDefault();
+    if (!searchTerm.trim()) return;
+
+    const normalizedSearch = cleanNameForSearch(searchTerm);
+
+    const results = data.filter(student => {
+      const studentName = student["Tên Học Sinh"] || "";
+      const normalizedName = cleanNameForSearch(studentName);
+      
+      // Khớp chính xác hoặc khớp từ cuối cùng (tên)
+      return normalizedName === normalizedSearch || normalizedName.endsWith(' ' + normalizedSearch);
+    });
+
+    setSearchResults(results);
+    setHasSearched(true);
+    setSelectedStudent(null);
+    
+    // Tự động chọn nếu chỉ có 1 kết quả chính xác
+    if (results.length === 1) {
+      setSelectedStudent(results[0]);
+    }
+  };
+
+  // Trích xuất chi tiết từng tháng
+  const getMonthDetails = (student) => {
+    const details = [];
+    const headers = Object.keys(student);
+    headers.forEach(key => {
+      if (key.startsWith("Số buổi T") && !key.includes("Tổng")) {
+        const monthIdentifier = key.replace("Số buổi ", ""); // VD: "T5"
+        const feeKey = headers.find(h => h.includes(`Học phí ${monthIdentifier}`));
+        if (feeKey && student[key] !== "" && student[key] !== "0") {
+          details.push({
+            month: monthIdentifier,
+            sessions: student[key] || "0",
+            fee: student[feeKey] || "0"
+          });
+        }
+      }
+    });
+    return details;
+  };
+
+  // Xử lý upload file CSV
+  const handleFileUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const content = evt.target.result;
+      const parsedData = parseCSV(content);
+      if (parsedData.length > 0) {
+        setData(parsedData);
+        localStorage.setItem('class5TuitionData_v3', JSON.stringify(parsedData));
+        alert('Tải lên danh sách thành công!');
+      } else {
+        alert('File không hợp lệ hoặc rỗng. Vui lòng kiểm tra lại!');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex justify-center font-sans">
+      <div className="w-full max-w-md bg-white shadow-xl flex flex-col relative h-screen sm:h-auto sm:min-h-screen">
+        
+        {/* HEADER */}
+        <header className="bg-teal-600 text-white p-5 rounded-b-2xl shadow-md relative z-10">
+          <div className="flex justify-between items-center mb-2">
+            <h1 className="text-xl font-bold flex items-center gap-2">
+              <GraduationCap className="w-6 h-6 text-teal-200" />
+              Tra Cứu Học Phí
+            </h1>
+            <button 
+              onClick={() => setView(view === 'parent' ? 'admin' : 'parent')}
+              className="p-2 bg-teal-700 hover:bg-teal-800 rounded-full transition"
+              title="Dành cho Giáo viên"
+            >
+              {view === 'parent' ? <Settings className="w-5 h-5" /> : <LogOut className="w-5 h-5" />}
+            </button>
+          </div>
+          <p className="text-teal-100 text-sm opacity-90">Lớp 5 • Thông tin cá nhân & bảo mật</p>
+        </header>
+
+        {/* MAIN CONTENT */}
+        <main className="flex-1 p-5 overflow-y-auto">
+          
+          {/* ----- GÓC NHÌN PHỤ HUYNH ----- */}
+          {view === 'parent' && (
+            <div className="space-y-6">
+              
+              {!selectedStudent ? (
+                <>
+                  <div className="bg-teal-50 border border-teal-100 p-4 rounded-xl text-sm text-teal-800 flex gap-3">
+                    <Info className="w-5 h-5 flex-shrink-0 mt-0.5 text-teal-600" />
+                    <p>Phụ huynh vui lòng <b>nhập Tên hoặc Họ Tên</b> của con để xem. Hệ thống tự động bỏ qua ghi chú (VD: gõ "Như Quỳnh", "Nhàn", "Tiến Đạt")</p>
+                  </div>
+
+                  <form onSubmit={handleSearch} className="relative">
+                    <input 
+                      type="text" 
+                      placeholder="Nhập chính xác tên học sinh..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="w-full pl-12 pr-4 py-4 bg-gray-50 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-teal-500 focus:bg-white transition shadow-sm text-lg"
+                    />
+                    <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-6 h-6" />
+                    <button 
+                      type="submit"
+                      className="mt-4 w-full bg-teal-600 text-white font-semibold py-3.5 rounded-xl hover:bg-teal-700 active:bg-teal-800 transition shadow-md"
+                    >
+                      Tra Cứu Ngay
+                    </button>
+                  </form>
+
+                  {/* KẾT QUẢ TÌM KIẾM */}
+                  {hasSearched && (
+                    <div className="mt-6">
+                      {searchResults.length === 0 ? (
+                         <div className="text-center py-8 text-gray-500">
+                           <User className="w-12 h-12 mx-auto text-gray-300 mb-3" />
+                           <p>Không tìm thấy học sinh nào khớp với "{searchTerm}".</p>
+                           <p className="text-sm mt-1">Vui lòng nhập Tên hoặc Họ Tên một cách chính xác!</p>
+                         </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <h3 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-2">
+                            Hệ thống tìm thấy ({searchResults.length} kết quả)
+                          </h3>
+                          {searchResults.map((student, idx) => (
+                            <button
+                              key={idx}
+                              onClick={() => setSelectedStudent(student)}
+                              className="w-full bg-white border border-teal-100 hover:border-teal-400 hover:shadow-md p-4 rounded-xl text-left flex items-center justify-between transition group"
+                            >
+                              <div className="flex items-center gap-3">
+                                <div className="bg-teal-100 p-2 rounded-full text-teal-600">
+                                  <User className="w-5 h-5" />
+                                </div>
+                                <span className="font-semibold text-gray-800 text-lg">
+                                  {student["Tên Học Sinh"]}
+                                </span>
+                              </div>
+                              <ChevronLeft className="w-5 h-5 text-gray-400 transform rotate-180 group-hover:text-teal-500 transition" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                /* HIỂN THỊ CHI TIẾT HỌC PHÍ CỦA HỌC SINH */
+                <div className="animate-fade-in">
+                  <button 
+                    onClick={() => setSelectedStudent(null)}
+                    className="text-teal-600 flex items-center gap-1 text-sm font-medium mb-4 hover:underline"
+                  >
+                    <ChevronLeft className="w-4 h-4" /> Quay lại tìm kiếm
+                  </button>
+
+                  <div className="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
+                    <div className="bg-gradient-to-r from-teal-50 to-cyan-50 p-6 text-center border-b border-teal-100">
+                      <div className="bg-white w-16 h-16 rounded-full flex items-center justify-center mx-auto shadow-sm mb-3">
+                        <GraduationCap className="w-8 h-8 text-teal-600" />
+                      </div>
+                      <h2 className="text-2xl font-bold text-gray-800">{selectedStudent["Tên Học Sinh"]}</h2>
+                      <p className="text-gray-500 mt-1">Chi tiết học phí Lớp 5</p>
+                    </div>
+
+                    <div className="p-6 space-y-6">
+                      
+                      {/* CÁC THÁNG */}
+                      <div>
+                        <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest mb-3 flex items-center gap-2">
+                          <Calendar className="w-4 h-4" /> Bảng Kê Chi Tiết
+                        </h3>
+                        <div className="space-y-3">
+                          {getMonthDetails(selectedStudent).map((detail, index) => (
+                            <div key={index} className="flex justify-between items-center p-3 bg-gray-50 rounded-lg border border-gray-100">
+                              <div>
+                                <p className="font-semibold text-gray-700">Tháng {detail.month.replace('T', '')}</p>
+                                <p className="text-xs text-gray-500">{detail.sessions} buổi học</p>
+                              </div>
+                              <div className="font-bold text-gray-800">
+                                {formatCurrency(detail.fee)}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* TỔNG KẾT */}
+                      <div className="bg-teal-600 rounded-xl p-5 text-white shadow-inner">
+                        <div className="flex justify-between items-center mb-2">
+                          <span className="text-teal-100">Tổng số buổi:</span>
+                          <span className="font-semibold text-lg">{selectedStudent["Tổng số buổi"]} buổi</span>
+                        </div>
+                        <div className="flex justify-between items-center border-t border-teal-400/50 pt-3 mt-3">
+                          <span className="text-white font-medium">Tổng cần đóng:</span>
+                          <span className="text-2xl font-bold text-yellow-300">
+                            {formatCurrency(selectedStudent["Tổng học phí (VNĐ)"] || selectedStudent["Tổng học phí"])}
+                          </span>
+                        </div>
+                      </div>
+
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ----- GÓC NHÌN GIÁO VIÊN (QUẢN TRỊ) ----- */}
+          {view === 'admin' && (
+            <div className="animate-fade-in space-y-6">
+              <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl">
+                <h2 className="font-bold text-amber-800 flex items-center gap-2 mb-2">
+                  <ShieldCheck className="w-5 h-5" /> Khu vực Giáo Viên
+                </h2>
+                <p className="text-sm text-amber-700 mb-4">
+                  Tại đây cô giáo có thể tải lên file Excel (đã lưu dưới dạng .CSV) để cập nhật dữ liệu học phí cho toàn bộ phụ huynh.
+                </p>
+                
+                <label className="relative flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-amber-300 bg-white p-6 hover:bg-amber-50/50 transition">
+                  <Upload className="w-8 h-8 text-amber-500 mb-2" />
+                  <span className="text-sm font-semibold text-amber-700">Chọn file .CSV để tải lên</span>
+                  <span className="text-xs text-amber-500 mt-1">Hỗ trợ file CSV tách bằng dấu phẩy</span>
+                  <input 
+                    type="file" 
+                    accept=".csv" 
+                    className="hidden" 
+                    onChange={handleFileUpload}
+                  />
+                </label>
+              </div>
+
+              <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                <div className="bg-gray-50 p-4 border-b border-gray-200 flex items-center justify-between">
+                  <h3 className="font-semibold text-gray-700 flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-gray-500" /> Dữ liệu hiện tại
+                  </h3>
+                  <span className="bg-teal-100 text-teal-700 text-xs font-bold px-2 py-1 rounded-full">
+                    {data.length} học sinh
+                  </span>
+                </div>
+                <div className="overflow-x-auto max-h-64">
+                  <table className="w-full text-sm text-left text-gray-500">
+                    <thead className="text-xs text-gray-700 uppercase bg-gray-50 sticky top-0 shadow-sm">
+                      <tr>
+                        <th className="px-4 py-3 whitespace-nowrap">Tên Học Sinh</th>
+                        <th className="px-4 py-3 whitespace-nowrap">Tổng buổi</th>
+                        <th className="px-4 py-3 whitespace-nowrap">Tổng tiền</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.map((row, idx) => (
+                        <tr key={idx} className="bg-white border-b hover:bg-gray-50">
+                          <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{row["Tên Học Sinh"]}</td>
+                          <td className="px-4 py-3">{row["Tổng số buổi"]}</td>
+                          <td className="px-4 py-3 font-bold text-teal-600">
+                            {formatCurrency(row["Tổng học phí (VNĐ)"] || row["Tổng học phí"])}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+            </div>
+          )}
+
+        </main>
+      </div>
+    </div>
+  );
+}
